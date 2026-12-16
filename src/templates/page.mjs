@@ -182,5 +182,11 @@ export function renderHead() {
     <link rel="icon" type="image/png" sizes="32x32" href="/favicon-32.png">
     <link rel="icon" type="image/png" sizes="192x192" href="/favicon-192.png">
     <link rel="apple-touch-icon" href="/apple-touch-icon.png">
+    <!--
+      The hero portrait is otherwise requested only after Three.js (~500KB) has loaded, so it
+      arrived after the intro loader. Preloading starts it with the HTML. crossorigin must match
+      the anonymous mode Three's ImageLoader uses (webgl.ts), or the browser fetches it twice.
+    -->
+    <link rel="preload" as="image" href="/assets/hero/portrait.jpg" crossorigin="anonymous">
     ${site.url ? `<link rel="canonical" href="${esc(site.url)}">` : ''}`;
 }

@@ -16,8 +16,8 @@
  */
 
 import {
-  ClampToEdgeWrapping, Mesh, OrthographicCamera, PlaneGeometry,
-  SRGBColorSpace, Scene, ShaderMaterial, Texture, TextureLoader, Vector2, Vector3, WebGLRenderer,
+  ClampToEdgeWrapping, ImageLoader, Mesh, OrthographicCamera, PlaneGeometry,
+  SRGBColorSpace, Scene, ShaderMaterial, Texture, Vector2, Vector3, WebGLRenderer,
 } from 'three';
 import { getPointer, prefersReducedMotion } from './env';
 
@@ -462,6 +462,47 @@ const instances: Instance[] = [];
 let rafId = 0;
 let started = 0;
 
+const PORTRAIT_SRC = '/assets/hero/portrait.jpg';
+
+/**
+ * One fetch and decode per photograph, shared by every canvas that shows it.
+ *
+ * Without this a photo was requested only when its canvas first scrolled into view, so a band
+ * showed the noise field and then popped into the photograph a beat later; and the dark and red
+ * layers each loaded the same file separately. initWebgl() now calls this for every photo up
+ * front, so by the time a canvas is built its image is usually already decoded.
+ *
+ * Resolves the element rather than a Texture: a Texture is uploaded per WebGL context and
+ * disposed with its instance, so each canvas wraps the shared image in its own. Resolves null on
+ * failure, which leaves the procedural backdrop in place.
+ *
+ * ImageLoader keeps Three's default `crossOrigin = 'anonymous'`, which the portrait's
+ * <link rel="preload" crossorigin="anonymous"> in page.mjs has to match to be reused.
+ */
+const images = new Map<string, Promise<HTMLImageElement | null>>();
+function loadImage(url: string): Promise<HTMLImageElement | null> {
+  let pending = images.get(url);
+  if (!pending) {
+    pending = new Promise((resolve) => {
+      new ImageLoader().load(url, resolve, undefined, () => resolve(null));
+    });
+    images.set(url, pending);
+  }
+  return pending;
+}
+
+/** A per-instance texture over a shared image, set up the way both photo shaders expect. */
+function photoTexture(image: HTMLImageElement): Texture {
+  const map = new Texture(image);
+  map.colorSpace = SRGBColorSpace;
+  // Clamped: both shaders sample right up to (and the portrait slightly past) the frame edge, and
+  // wrapping would drag the opposite side of the photo into view.
+  map.wrapS = ClampToEdgeWrapping;
+  map.wrapT = ClampToEdgeWrapping;
+  map.needsUpdate = true;
+  return map;
+}
+
 function build(canvas: HTMLCanvasElement): Instance | null {
   const variant = canvas.dataset.webgl ?? 'field';
   const palette = readPalette();
@@ -544,20 +585,10 @@ function build(canvas: HTMLCanvasElement): Instance | null {
  * dependency.
  */
 async function tryPortrait(instance: Instance): Promise<void> {
-  const loader = new TextureLoader();
-  const load = (url: string) =>
-    new Promise<Texture | null>((resolve) => loader.load(url, resolve, undefined, () => resolve(null)));
+  const image = await loadImage(PORTRAIT_SRC);
+  if (!image) return;
 
-  const map = await load('/assets/hero/portrait.jpg');
-  if (!map) return;
-
-  map.colorSpace = SRGBColorSpace;
-  // Clamped: the displacement samples slightly outside the frame, and wrapping would drag the
-  // opposite edge of the photo into view.
-  map.wrapS = ClampToEdgeWrapping;
-  map.wrapT = ClampToEdgeWrapping;
-
-  const image = map.image as HTMLImageElement;
+  const map = photoTexture(image);
   const backdrop = sampleBackdrop(image);
   const palette = readPalette();
 
@@ -716,18 +747,10 @@ function bandRamp(tint: 'ink' | 'accent', level: number): { floor: Vector3; ceil
  * whole point of the two-layer architecture applied to an image instead of to text.
  */
 async function tryBand(instance: Instance, tint: 'ink' | 'accent', src: string): Promise<void> {
-  const loader = new TextureLoader();
-  const map = await new Promise<Texture | null>((resolve) => {
-    loader.load(src, resolve, undefined, () => resolve(null));
-  });
-  if (!map) return;
+  const image = await loadImage(src);
+  if (!image) return;
 
-  map.colorSpace = SRGBColorSpace;
-  // Clamped: the cover crop samples right to the edge, and wrapping would fold the far side in.
-  map.wrapS = ClampToEdgeWrapping;
-  map.wrapT = ClampToEdgeWrapping;
-
-  const image = map.image as HTMLImageElement;
+  const map = photoTexture(image);
   const tune = BAND_TUNING[src] ?? BAND_FALLBACK;
   const ramp = bandRamp(tint, tune.level);
 
@@ -878,6 +901,16 @@ function frame(now: number): void {
 export function initWebgl(root: ParentNode = document): () => void {
   const canvases = Array.from(root.querySelectorAll<HTMLCanvasElement>('.js-webgl'));
   if (!canvases.length) return () => {};
+
+  /*
+   * Start every photograph downloading now rather than when its canvas scrolls into view, so the
+   * band is already decoded when the visitor reaches it. The canvases themselves are still built
+   * lazily; only the network and decode work moves earlier.
+   */
+  if (canvases.some((c) => c.dataset.webgl === 'hero')) void loadImage(PORTRAIT_SRC);
+  for (const c of canvases) {
+    if (c.dataset.photo) void loadImage(c.dataset.photo);
+  }
 
   const still = prefersReducedMotion();
 
