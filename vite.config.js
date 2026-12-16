@@ -56,5 +56,19 @@ function renderPage() {
 export default defineConfig({
   plugins: [renderPage()],
   server: { port: 5173 },
-  build: { target: 'es2020', assetsInlineLimit: 2048 },
+  build: {
+    target: 'es2020',
+    assetsInlineLimit: 2048,
+    /*
+     * Raised from Vite's 500 kB default for exactly one chunk: Three.js, at ~522 kB (~131 kB gzip).
+     * That is already tree-shaken from ~705 kB, and what remains is WebGLRenderer and the core it
+     * needs, so it cannot get under 500 without dropping Three. It is also loaded only after the
+     * page is interactive (main.ts) and is purely decorative.
+     *
+     * Kept tight on purpose, so the warning still fires if anything real is added on top of it.
+     * Before raising it again, check what grew: GLTFLoader, for one, is imported on demand in
+     * objects3d.ts because a static import put 45 kB into every visit.
+     */
+    chunkSizeWarningLimit: 560,
+  },
 });

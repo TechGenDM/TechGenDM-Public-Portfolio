@@ -33,7 +33,6 @@ import {
   WebGLRenderer,
 } from 'three';
 import { RoomEnvironment } from 'three/examples/jsm/environments/RoomEnvironment.js';
-import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
 import { lerp, prefersReducedMotion } from './env';
 
 /**
@@ -261,10 +260,14 @@ function build(canvas: HTMLCanvasElement): Prop | null {
   /*
    * If an authored model is supplied, swap it in for the procedural mesh. Loading is
    * best-effort: a missing or broken file leaves the fallback on screen rather than a hole.
+   *
+   * GLTFLoader is imported on demand, not at the top of the file. It drags in a large slice of
+   * Three.js (animation tracks, skinning, extra materials) that the procedural props never use,
+   * and a static import put all of it in the shared three chunk on every visit, model or not.
    */
   const src = canvas.dataset.model;
   if (src) {
-    new GLTFLoader().load(src, (gltf) => {
+    void import('three/examples/jsm/loaders/GLTFLoader.js').then(({ GLTFLoader }) => new GLTFLoader().load(src, (gltf) => {
       const loaded = gltf.scene;
       // Normalise to the same footprint as the fallback, so framing survives the swap.
       const box = new Box3().setFromObject(loaded);
@@ -283,6 +286,8 @@ function build(canvas: HTMLCanvasElement): Prop | null {
       render(prop);
     }, undefined, () => {
       // Keep the procedural mesh; nothing further to do.
+    }), () => {
+      // The loader chunk itself failed to load: same outcome, keep the procedural mesh.
     });
   }
 
