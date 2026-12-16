@@ -115,7 +115,9 @@ export function about(layer) {
         ${red ? '' : `
         <div class="js-about_ido_coffee about_ido_coffee" aria-hidden="true">
           <div class="js-about_ido_inner about_ido_inner" data-lenis-speed="-.1">
-            <canvas class="js-object3d" data-object="cup" data-model="/assets/models/cup.glb"></canvas>
+            <!-- Procedural cup. To use an authored model instead, add data-model="/assets/models/<file>.glb"
+                 once that file exists in public/: a data-model pointing at nothing costs a 404 per visit. -->
+            <canvas class="js-object3d" data-object="cup"></canvas>
           </div>
         </div>
 `}
